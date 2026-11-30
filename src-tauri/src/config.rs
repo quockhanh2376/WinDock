@@ -15,6 +15,10 @@ pub struct Config {
     pub theme: String,
     /// Collapse to the header after 5 minutes without the mouse over the widget.
     pub auto_collapse: bool,
+    /// Screen edge the widget is snapped to: "left" / "right" and "top" / "bottom".
+    /// A snapped widget stays on that edge when its size changes.
+    pub snap_x: Option<String>,
+    pub snap_y: Option<String>,
     /// Names of NICs whose detail panel the user collapsed (details are shown by default).
     pub collapsed: Vec<String>,
 }
@@ -29,6 +33,8 @@ impl Default for Config {
             opacity: 0.75,
             theme: "dark".into(),
             auto_collapse: true,
+            snap_x: None,
+            snap_y: None,
             collapsed: Vec::new(),
         }
     }

@@ -134,8 +134,30 @@ fn set_theme(app: AppHandle, theme: String) {
 /// `keep_right` / `keep_bottom` keep the opposite edge fixed so the widget grows
 /// toward the dragged corner.
 #[tauri::command]
-fn resize(window: WebviewWindow, w: f64, h: f64, keep_right: Option<bool>, keep_bottom: Option<bool>) {
+fn resize(
+    window: WebviewWindow,
+    state: State<AppState>,
+    w: f64,
+    h: f64,
+    keep_right: Option<bool>,
+    keep_bottom: Option<bool>,
+) {
     let size = LogicalSize::new(w.max(120.0), h.max(40.0));
+    let (snap_x, snap_y) = {
+        let c = state.cfg.lock().unwrap();
+        (c.snap_x.clone(), c.snap_y.clone())
+    };
+    // Snapped to an edge: stay glued to it whatever the new size is.
+    if snap_x.is_some() || snap_y.is_some() {
+        if let Ok(sf) = window.scale_factor() {
+            let new = size.to_physical::<u32>(sf);
+            let _ = window.set_size(size);
+            if let Some(p) = snapped_position(&window, new.width as i32, new.height as i32, &snap_x, &snap_y) {
+                let _ = window.set_position(p);
+            }
+            return;
+        }
+    }
     let (kr, kb) = (keep_right.unwrap_or(false), keep_bottom.unwrap_or(false));
     if kr || kb {
         if let (Ok(pos), Ok(old), Ok(sf)) = (window.outer_position(), window.outer_size(), window.scale_factor()) {
@@ -162,6 +184,86 @@ fn open_network() {
     platform::open_network_connections();
 }
 
+// ---------------------------------------------------------------- edge snapping
+
+const SNAP_DISTANCE: f64 = 20.0; // logical px: drop this close to an edge to snap
+const SNAP_GAP: f64 = 8.0; // logical px kept between a snapped widget and the edge
+
+/// Work area (screen minus taskbar) of the monitor holding the window's center,
+/// plus that monitor's scale factor.
+fn work_area(win: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Option<(i32, i32, i32, i32, f64)> {
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    let monitors = win.available_monitors().unwrap_or_default();
+    let m = monitors
+        .iter()
+        .find(|m| {
+            let (p, s) = (m.position(), m.size());
+            cx >= p.x && cy >= p.y && cx < p.x + s.width as i32 && cy < p.y + s.height as i32
+        })
+        .cloned()
+        .or_else(|| win.current_monitor().ok().flatten())?;
+    let wa = m.work_area();
+    let (l, t) = (wa.position.x, wa.position.y);
+    Some((l, t, l + wa.size.width as i32, t + wa.size.height as i32, m.scale_factor()))
+}
+
+/// Position that keeps a `w`×`h` window on its snapped edges (None if not snapped).
+fn snapped_position(
+    win: &WebviewWindow,
+    w: i32,
+    h: i32,
+    snap_x: &Option<String>,
+    snap_y: &Option<String>,
+) -> Option<PhysicalPosition<i32>> {
+    let pos = win.outer_position().ok()?;
+    let (l, t, r, b, sf) = work_area(win, pos.x, pos.y, w, h)?;
+    let gap = (SNAP_GAP * sf).round() as i32;
+    let x = match snap_x.as_deref() {
+        Some("left") => l + gap,
+        Some("right") => r - gap - w,
+        _ => pos.x,
+    };
+    let y = match snap_y.as_deref() {
+        Some("top") => t + gap,
+        Some("bottom") => b - gap - h,
+        _ => pos.y,
+    };
+    Some(PhysicalPosition::new(x, y))
+}
+
+/// After a drag: snap to any work-area edge within SNAP_DISTANCE, remember which.
+fn snap_after_drag(app: &AppHandle) {
+    let Some(win) = app.get_webview_window(WIDGET) else { return };
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return };
+    let (w, h) = (size.width as i32, size.height as i32);
+    let Some((l, t, r, b, sf)) = work_area(&win, pos.x, pos.y, w, h) else { return };
+    let reach = ((SNAP_DISTANCE + SNAP_GAP) * sf).round() as i32;
+    let near = |d: i32| d.abs() <= reach;
+    let snap_x = if near(pos.x - l) {
+        Some("left")
+    } else if near(r - (pos.x + w)) {
+        Some("right")
+    } else {
+        None
+    };
+    let snap_y = if near(pos.y - t) {
+        Some("top")
+    } else if near(b - (pos.y + h)) {
+        Some("bottom")
+    } else {
+        None
+    };
+    let (snap_x, snap_y) = (snap_x.map(String::from), snap_y.map(String::from));
+    if let Some(p) = snapped_position(&win, w, h, &snap_x, &snap_y) {
+        let _ = win.set_position(p);
+    }
+    let st = app.state::<AppState>();
+    let mut c = st.cfg.lock().unwrap();
+    c.snap_x = snap_x;
+    c.snap_y = snap_y;
+    st.cfg_dirty.store(true, Ordering::Relaxed);
+}
+
 // ---------------------------------------------------------------- window
 
 fn create_widget(app: &AppHandle) -> tauri::Result<()> {
@@ -183,6 +285,12 @@ fn create_widget(app: &AppHandle) -> tauri::Result<()> {
     };
     win.set_position(initial_position(&win, x, y))?;
     platform::desktop::attach(win.hwnd()?.0 as isize);
+    let app_snap = app.clone();
+    platform::desktop::on_move_end(move || {
+        // Runs inside the window procedure; finish the move first.
+        let a = app_snap.clone();
+        let _ = app_snap.run_on_main_thread(move || snap_after_drag(&a));
+    });
     win.show()?;
 
     let w2 = win.clone();
@@ -376,12 +484,16 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while building WinDock")
-        .run(|_app, event| {
+        .run(|app, event| match event {
             // Keep running in the tray; only "Quit" (exit code set) ends the app.
-            if let RunEvent::ExitRequested { api, code, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
+            RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+            // Flush settings changed in the last second (position, snap edge, …).
+            RunEvent::Exit => {
+                let st = app.state::<AppState>();
+                if st.cfg_dirty.swap(false, Ordering::Relaxed) {
+                    config::save(&st.cfg.lock().unwrap());
                 }
             }
+            _ => {}
         });
 }

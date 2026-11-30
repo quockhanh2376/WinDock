@@ -18,7 +18,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 static WIDGET: AtomicIsize = AtomicIsize::new(0);
 static FRONT: AtomicBool = AtomicBool::new(false);
 static HOOKED: AtomicBool = AtomicBool::new(false);
+static MOVE_END: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 const SUBCLASS_ID: usize = 0x5744_4B;
+
+/// Called once the user finishes dragging the widget (mouse released).
+pub fn on_move_end(f: impl Fn() + Send + Sync + 'static) {
+    let _ = MOVE_END.set(Box::new(f));
+}
 
 /// Must be called on the window's own (main/UI) thread, before the window is shown.
 pub fn attach(hwnd: isize) {
@@ -77,6 +83,12 @@ unsafe extern "system" fn subclass_proc(
             ss.styleNew = (ss.styleNew | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW;
         }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        // End of the OS move loop started by start_dragging().
+        WM_EXITSIZEMOVE => {
+            if let Some(f) = MOVE_END.get() {
+                f();
+            }
+        }
         _ => {}
     }
     DefSubclassProc(h, msg, wp, lp)

@@ -1,6 +1,6 @@
 //! OS-specific code. Windows is implemented now; a Linux (Ubuntu) module can be
 //! added later exposing the same functions:
-//! `desktop::attach`, `Collector::{new, machine, nics}`, `set_adapter`,
+//! `desktop::{attach, on_move_end}`, `Collector::{new, machine, nics}`, `set_adapter`,
 //! `autostart::{is_enabled, set}`, `open_network_connections`,
 //! `single_instance`, `is_elevated`.
 
