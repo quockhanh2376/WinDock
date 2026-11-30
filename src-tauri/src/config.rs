@@ -1,0 +1,56 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// User settings, persisted to %APPDATA%\WinDock\config.json.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Config {
+    /// Window position in physical (screen) pixels.
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub locked: bool,
+    pub zoom: f64,
+    pub opacity: f64,
+    /// "vi" or "en"
+    pub lang: String,
+    /// Names of NICs whose detail panel is open.
+    pub expanded: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            x: None,
+            y: None,
+            locked: false,
+            zoom: 1.0,
+            opacity: 0.75,
+            lang: "vi".into(),
+            expanded: Vec::new(),
+        }
+    }
+}
+
+fn path() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+        .map(PathBuf::from)?;
+    Some(base.join("WinDock").join("config.json"))
+}
+
+pub fn load() -> Config {
+    path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(cfg: &Config) {
+    let Some(p) = path() else { return };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(s) = serde_json::to_string_pretty(cfg) {
+        let _ = std::fs::write(p, s);
+    }
+}

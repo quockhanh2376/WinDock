@@ -1,0 +1,10 @@
+//! OS-specific code. Windows is implemented now; a Linux (Ubuntu) module can be
+//! added later exposing the same functions:
+//! `desktop::attach`, `Collector::{new, machine, nics}`, `set_adapter`,
+//! `autostart::{is_enabled, set}`, `open_network_connections`,
+//! `single_instance`, `is_elevated`.
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::*;

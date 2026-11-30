@@ -1,0 +1,42 @@
+/* WinDock Icon System — Windows 11 & Ubuntu (Tauri 2) */
+:root {
+  --wd-bg: rgba(24, 24, 27, 0.78);
+  --wd-border: rgba(255, 255, 255, 0.10);
+  --wd-text: #F8FAFC;
+  --wd-muted: #94A3B8;
+  --wd-internet: #22C55E;
+  --wd-connected: #F8FAFC;
+  --wd-disabled: #64748B;
+  --wd-accent: #38BDF8;
+  --wd-warn: #F59E0B;
+}
+
+.ic {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -0.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.ic-sm { font-size: 14px; }
+.ic-md { font-size: 16px; }
+.ic-lg { font-size: 20px; }
+
+/* NIC & UI States */
+.nic-internet  { color: var(--wd-internet); filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.5)); }
+.nic-connected { color: var(--wd-connected); }
+.nic-disabled  { color: var(--wd-disabled); opacity: 0.5; }
+.ic-accent     { color: var(--wd-accent); }
+.ic-warn       { color: var(--wd-warn); }
+.ic-muted      { color: var(--wd-muted); }
+
+.expanded .ic-chevron {
+  transform: rotate(180deg);
+}

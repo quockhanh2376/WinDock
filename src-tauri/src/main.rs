@@ -1,0 +1,329 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod model;
+mod platform;
+mod publicip;
+mod tray;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+
+use model::{Machine, Nic, Stats};
+
+const WIDGET: &str = "widget";
+const NET_INTERVAL: Duration = Duration::from_secs(3);
+const PUBLIC_IP_INTERVAL: Duration = Duration::from_secs(60);
+
+pub struct AppState {
+    pub cfg: Mutex<config::Config>,
+    cfg_dirty: AtomicBool,
+    machine: Mutex<Option<Machine>>,
+    nics: Mutex<Vec<Nic>>,
+    public_ip: Mutex<Option<String>>,
+    net_poke: Mutex<mpsc::Sender<()>>,
+    ip_poke: Mutex<mpsc::Sender<()>>,
+}
+
+/// Change settings, persist them, and push them to the widget and the tray menu.
+pub fn apply_settings(app: &AppHandle, f: impl FnOnce(&mut config::Config)) {
+    let st = app.state::<AppState>();
+    let cfg = {
+        let mut g = st.cfg.lock().unwrap();
+        f(&mut g);
+        g.clone()
+    };
+    config::save(&cfg);
+    let _ = app.emit("settings", &cfg);
+    tray::sync(app);
+}
+
+// ---------------------------------------------------------------- commands
+
+#[derive(Serialize)]
+struct Snapshot {
+    machine: Option<Machine>,
+    nics: Vec<Nic>,
+    public_ip: Option<String>,
+    settings: config::Config,
+    elevated: bool,
+}
+
+#[tauri::command]
+fn get_snapshot(state: State<AppState>) -> Snapshot {
+    Snapshot {
+        machine: state.machine.lock().unwrap().clone(),
+        nics: state.nics.lock().unwrap().clone(),
+        public_ip: state.public_ip.lock().unwrap().clone(),
+        settings: state.cfg.lock().unwrap().clone(),
+        elevated: platform::is_elevated(),
+    }
+}
+
+#[tauri::command]
+fn start_drag(window: WebviewWindow, state: State<AppState>) {
+    if !state.cfg.lock().unwrap().locked {
+        let _ = window.start_dragging();
+    }
+}
+
+#[tauri::command]
+fn set_locked(app: AppHandle, locked: bool) {
+    apply_settings(&app, |c| c.locked = locked);
+}
+
+#[tauri::command]
+fn set_expanded(state: State<AppState>, name: String, open: bool) {
+    let mut c = state.cfg.lock().unwrap();
+    c.expanded.retain(|n| n != &name);
+    if open {
+        c.expanded.push(name);
+    }
+    state.cfg_dirty.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn resize(window: WebviewWindow, w: f64, h: f64) {
+    let _ = window.set_size(LogicalSize::new(w.max(120.0), h.max(60.0)));
+}
+
+#[tauri::command]
+async fn set_nic(app: AppHandle, name: String, enable: bool) -> Result<(), String> {
+    let result = tauri::async_runtime::spawn_blocking(move || platform::set_adapter(&name, enable))
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.state::<AppState>().net_poke.lock().unwrap().send(());
+    result
+}
+
+#[tauri::command]
+fn open_network() {
+    platform::open_network_connections();
+}
+
+// ---------------------------------------------------------------- window
+
+fn create_widget(app: &AppHandle) -> tauri::Result<()> {
+    let win = WebviewWindowBuilder::new(app, WIDGET, WebviewUrl::App("index.html".into()))
+        .title("WinDock")
+        .inner_size(340.0, 260.0)
+        .decorations(false)
+        .transparent(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .build()?;
+
+    let (x, y) = {
+        let c = app.state::<AppState>().cfg.lock().unwrap().clone();
+        (c.x, c.y)
+    };
+    win.set_position(initial_position(&win, x, y))?;
+    platform::desktop::attach(win.hwnd()?.0 as isize);
+    win.show()?;
+
+    let w2 = win.clone();
+    let app2 = app.clone();
+    win.on_window_event(move |e| {
+        if let WindowEvent::Moved(_) = e {
+            if let Ok(p) = w2.outer_position() {
+                let st = app2.state::<AppState>();
+                let mut c = st.cfg.lock().unwrap();
+                if c.x != Some(p.x) || c.y != Some(p.y) {
+                    c.x = Some(p.x);
+                    c.y = Some(p.y);
+                    st.cfg_dirty.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Saved position if it is still on a connected monitor, else top-right of the primary monitor.
+fn initial_position(win: &WebviewWindow, x: Option<i32>, y: Option<i32>) -> PhysicalPosition<i32> {
+    if let (Some(x), Some(y)) = (x, y) {
+        let monitors = win.available_monitors().unwrap_or_default();
+        let on_screen = monitors.iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            let (cx, cy) = (x + 40, y + 20);
+            cx >= p.x && cy >= p.y && cx < p.x + s.width as i32 && cy < p.y + s.height as i32
+        });
+        if on_screen {
+            return PhysicalPosition::new(x, y);
+        }
+    }
+    if let Ok(Some(m)) = win.primary_monitor() {
+        let sf = m.scale_factor();
+        let (p, s) = (m.position(), m.size());
+        return PhysicalPosition::new(
+            p.x + s.width as i32 - (380.0 * sf) as i32,
+            p.y + (40.0 * sf) as i32,
+        );
+    }
+    PhysicalPosition::new(100, 100)
+}
+
+// ---------------------------------------------------------------- background work
+
+/// CPU/RAM every second; also flushes pending config changes.
+fn spawn_stats(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut sys = sysinfo::System::new();
+        loop {
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+            let _ = app.emit(
+                "stats",
+                Stats { cpu: sys.global_cpu_usage(), ram_used: sys.used_memory(), ram_total: sys.total_memory() },
+            );
+            let st = app.state::<AppState>();
+            if st.cfg_dirty.swap(false, Ordering::Relaxed) {
+                let c = st.cfg.lock().unwrap().clone();
+                config::save(&c);
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+/// NICs every 3 s (or right after a NIC is toggled); machine info every minute.
+fn spawn_net(app: AppHandle, poke: mpsc::Receiver<()>) {
+    std::thread::spawn(move || {
+        let collector = match platform::Collector::new() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("[net] {e}");
+                let _ = app.emit("toast", format!("WMI: {e}"));
+                return;
+            }
+        };
+        let mut tick: u64 = 0;
+        let mut last_sig: Option<String> = None;
+        loop {
+            let st = app.state::<AppState>();
+            if tick % 20 == 0 {
+                let m = collector.machine();
+                let changed = {
+                    let mut g = st.machine.lock().unwrap();
+                    let changed = g.as_ref() != Some(&m);
+                    if changed {
+                        *g = Some(m.clone());
+                    }
+                    changed
+                };
+                if changed {
+                    let _ = app.emit("machine", &m);
+                }
+            }
+
+            let nics = collector.nics();
+            let changed = {
+                let mut g = st.nics.lock().unwrap();
+                let changed = *g != nics;
+                if changed {
+                    *g = nics.clone();
+                }
+                changed
+            };
+            if changed {
+                let _ = app.emit("nics", &nics);
+            }
+
+            // Re-check the public IP right away when the network situation changes.
+            let sig = nics
+                .iter()
+                .filter(|n| n.connected)
+                .map(|n| format!("{}:{}:{}:{}", n.name, n.ipv4.join(","), n.gateways.join(","), n.internet))
+                .collect::<Vec<_>>()
+                .join("|");
+            if last_sig.as_ref().is_some_and(|s| *s != sig) {
+                let _ = st.ip_poke.lock().unwrap().send(());
+            }
+            last_sig = Some(sig);
+
+            tick += 1;
+            let _ = poke.recv_timeout(NET_INTERVAL);
+            while poke.try_recv().is_ok() {}
+        }
+    });
+}
+
+/// Public IP every minute; the widget is only updated when the IP changes.
+fn spawn_public_ip(app: AppHandle, poke: mpsc::Receiver<()>) {
+    std::thread::spawn(move || loop {
+        let ip = publicip::fetch();
+        let st = app.state::<AppState>();
+        let changed = {
+            let mut g = st.public_ip.lock().unwrap();
+            let changed = *g != ip;
+            if changed {
+                *g = ip.clone();
+            }
+            changed
+        };
+        if changed {
+            let _ = app.emit("public_ip", &ip);
+        }
+        let _ = poke.recv_timeout(PUBLIC_IP_INTERVAL);
+        while poke.try_recv().is_ok() {}
+    });
+}
+
+// ---------------------------------------------------------------- main
+
+fn main() {
+    if !platform::single_instance() {
+        return;
+    }
+    let (net_tx, net_rx) = mpsc::channel();
+    let (ip_tx, ip_rx) = mpsc::channel();
+
+    tauri::Builder::default()
+        .manage(AppState {
+            cfg: Mutex::new(config::load()),
+            cfg_dirty: AtomicBool::new(false),
+            machine: Mutex::new(None),
+            nics: Mutex::new(Vec::new()),
+            public_ip: Mutex::new(None),
+            net_poke: Mutex::new(net_tx),
+            ip_poke: Mutex::new(ip_tx),
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            start_drag,
+            set_locked,
+            set_expanded,
+            resize,
+            set_nic,
+            open_network
+        ])
+        .setup(move |app| {
+            let h = app.handle().clone();
+            tray::build(&h)?;
+            create_widget(&h)?;
+            spawn_stats(h.clone());
+            spawn_net(h.clone(), net_rx);
+            spawn_public_ip(h, ip_rx);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building WinDock")
+        .run(|_app, event| {
+            // Keep running in the tray; only "Quit" (exit code set) ends the app.
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
+}

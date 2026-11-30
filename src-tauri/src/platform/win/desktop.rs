@@ -1,0 +1,163 @@
+//! Keeps the widget on the desktop layer.
+//!
+//! The widget is a normal transparent top-level window that is forced to the
+//! bottom of the z-order (just above the desktop), so every other window covers
+//! it. When the desktop itself becomes the foreground window and nothing covers
+//! the widget (e.g. after Win+D / "Show desktop"), it is temporarily raised so it
+//! stays visible; as soon as another window takes the foreground it drops back.
+
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+static WIDGET: AtomicIsize = AtomicIsize::new(0);
+static FRONT: AtomicBool = AtomicBool::new(false);
+static HOOKED: AtomicBool = AtomicBool::new(false);
+const SUBCLASS_ID: usize = 0x5744_4B;
+
+/// Must be called on the window's own (main/UI) thread, before the window is shown.
+pub fn attach(hwnd: isize) {
+    let h = hwnd as HWND;
+    WIDGET.store(hwnd, Ordering::SeqCst);
+    unsafe {
+        SetWindowSubclass(h, Some(subclass_proc), SUBCLASS_ID, 0);
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize);
+        if !HOOKED.swap(true, Ordering::SeqCst) {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                null_mut(),
+                Some(on_foreground),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+        }
+        place(h, false);
+    }
+}
+
+unsafe fn place(h: HWND, front: bool) {
+    FRONT.store(front, Ordering::SeqCst);
+    SetWindowPos(
+        h,
+        if front { HWND_TOPMOST } else { HWND_BOTTOM },
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+    );
+}
+
+unsafe extern "system" fn subclass_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        WM_WINDOWPOSCHANGING => {
+            let pos = &mut *(lp as *mut WINDOWPOS);
+            if pos.flags & SWP_NOZORDER == 0 {
+                pos.hwndInsertAfter = if FRONT.load(Ordering::SeqCst) { HWND_TOPMOST } else { HWND_BOTTOM };
+            }
+        }
+        // tao re-applies its own extended style (e.g. on show); keep ours.
+        WM_STYLECHANGING if wp as i32 == GWL_EXSTYLE => {
+            let ss = &mut *(lp as *mut STYLESTRUCT);
+            ss.styleNew = (ss.styleNew | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW;
+        }
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        _ => {}
+    }
+    DefSubclassProc(h, msg, wp, lp)
+}
+
+unsafe extern "system" fn on_foreground(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    fg: HWND,
+    _obj: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let w = WIDGET.load(Ordering::SeqCst) as HWND;
+    if w.is_null() || fg == w || fg.is_null() {
+        return;
+    }
+    let front = is_desktop(fg) && !covered(w);
+    if cfg!(debug_assertions) {
+        eprintln!("[desktop] foreground={} front={front}", class_name(fg));
+    }
+    place(w, front);
+}
+
+fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+fn is_desktop(h: HWND) -> bool {
+    matches!(class_name(h).as_str(), "Progman" | "WorkerW")
+}
+
+struct CoverCtx {
+    widget: HWND,
+    rect: RECT,
+    hit: bool,
+}
+
+/// True when some real application window overlaps the widget.
+unsafe fn covered(w: HWND) -> bool {
+    let mut ctx = CoverCtx { widget: w, rect: std::mem::zeroed(), hit: false };
+    GetWindowRect(w, &mut ctx.rect);
+    EnumWindows(Some(cover_cb), &mut ctx as *mut CoverCtx as LPARAM);
+    ctx.hit
+}
+
+unsafe extern "system" fn cover_cb(h: HWND, lp: LPARAM) -> BOOL {
+    let ctx = &mut *(lp as *mut CoverCtx);
+    if h == ctx.widget || IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+        return 1;
+    }
+    let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+    if ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT) != 0 {
+        return 1;
+    }
+    let mut cloaked: u32 = 0;
+    DwmGetWindowAttribute(
+        h,
+        DWMWA_CLOAKED as u32,
+        &mut cloaked as *mut u32 as *mut _,
+        std::mem::size_of::<u32>() as u32,
+    );
+    if cloaked != 0 {
+        return 1;
+    }
+    if matches!(
+        class_name(h).as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) {
+        return 1;
+    }
+    let mut r: RECT = std::mem::zeroed();
+    GetWindowRect(h, &mut r);
+    let a = &ctx.rect;
+    let overlap = r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top;
+    if overlap && r.right > r.left && r.bottom > r.top {
+        ctx.hit = true;
+        return 0;
+    }
+    1
+}
