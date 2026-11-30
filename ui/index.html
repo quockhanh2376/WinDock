@@ -16,9 +16,16 @@
       </div>
       <div class="head-btns">
         <button id="netBtn" class="icon-btn nodrag" type="button"></button>
+        <button id="opBtn" class="icon-btn nodrag" type="button"></button>
         <button id="lockBtn" class="icon-btn nodrag" type="button"></button>
+        <button id="closeBtn" class="icon-btn close nodrag" type="button"></button>
       </div>
     </header>
+    <div id="opPop" class="op-pop nodrag" hidden>
+      <span class="lbl" id="opLbl"></span>
+      <input id="opRange" type="range" min="10" max="100" step="5">
+      <span id="opVal" class="mono"></span>
+    </div>
     <div class="os"><svg class="ic"><use href="assets/icons.svg#i-host"/></svg><span id="os"></span></div>
 
     <section class="sec kv">

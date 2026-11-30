@@ -1,6 +1,6 @@
 [package]
 name = "windock"
-version = "1.1.0"
+version = "1.2.0"
 description = "Desktop-layer machine info widget"
 edition = "2021"
 

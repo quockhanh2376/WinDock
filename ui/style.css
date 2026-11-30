@@ -57,6 +57,14 @@ button { font: inherit; color: inherit; }
 }
 .icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--fg); }
 .icon-btn.on { color: var(--accent); }
+.op-pop {
+  display: flex; align-items: center; gap: 0.6rem; margin-top: 0.5rem;
+  padding: 0.45rem 0.6rem; border-radius: 0.5rem; background: rgba(255, 255, 255, 0.06);
+}
+.op-pop[hidden] { display: none; }
+.op-pop input { flex: 1; accent-color: var(--accent); cursor: pointer; min-width: 0; }
+.op-pop #opVal { min-width: 2.8rem; text-align: right; }
+.icon-btn.close:hover { background: rgba(255, 107, 107, 0.2); color: var(--danger); }
 /* Lock + Network Connections buttons: 15% larger, bolder stroke for clarity. */
 .icon-btn .ic { font-size: 1.27rem; stroke-width: 2.1; }
 

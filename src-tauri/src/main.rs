@@ -79,6 +79,19 @@ fn set_locked(app: AppHandle, locked: bool) {
     apply_settings(&app, |c| c.locked = locked);
 }
 
+/// The widget's X button: quit WinDock completely (the user starts it again manually).
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// Opacity slider on the widget: background alpha 10%–100%.
+#[tauri::command]
+fn set_opacity(app: AppHandle, opacity: f64) {
+    let o = (opacity.clamp(0.1, 1.0) * 100.0).round() / 100.0;
+    apply_settings(&app, |c| c.opacity = o);
+}
+
 /// Ctrl + mouse wheel on the widget: zoom between 80% and 200%.
 #[tauri::command]
 fn set_zoom(app: AppHandle, zoom: f64) {
@@ -310,6 +323,8 @@ fn main() {
             start_drag,
             set_locked,
             set_zoom,
+            quit_app,
+            set_opacity,
             set_expanded,
             resize,
             set_nic,

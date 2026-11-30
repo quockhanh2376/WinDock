@@ -11,6 +11,7 @@ const I18N = {
     confirmDisable: (n) => `Disable network adapter “${n}”? This computer may lose its network connection.`,
     disable: "Disable", cancel: "Cancel", lock: "Lock position", unlock: "Unlock position",
     openNet: "Open Network Connections", offline: "offline", error: "Error",
+    quit: "Close WinDock (run it again from the Start menu)", opacity: "Background opacity",
   },
   vi: {
     uptime: "Đã chạy", boot: "Khởi động lúc", cpu: "CPU", ram: "RAM", publicIp: "IP Public",
@@ -21,6 +22,7 @@ const I18N = {
     confirmDisable: (n) => `Tắt card mạng “${n}”? Máy có thể mất kết nối mạng.`,
     disable: "Tắt", cancel: "Huỷ", lock: "Khoá vị trí", unlock: "Mở khoá vị trí",
     openNet: "Mở Network Connections", offline: "không có mạng", error: "Lỗi",
+    quit: "Đóng WinDock (chạy lại từ Start menu)", opacity: "Độ đậm nền",
   },
 };
 
@@ -71,6 +73,14 @@ function renderStatic() {
   lb.title = S.settings.locked ? t.unlock : t.lock;
   $("netBtn").innerHTML = ic("net-cfg");
   $("netBtn").title = t.openNet;
+  $("opBtn").innerHTML = ic("opacity");
+  $("opBtn").title = t.opacity;
+  $("opLbl").textContent = t.opacity;
+  const op = Math.round(S.settings.opacity * 100);
+  $("opRange").value = op;
+  $("opVal").textContent = `${op}%`;
+  $("closeBtn").innerHTML = ic("close");
+  $("closeBtn").title = t.quit;
   $("modalOk").textContent = t.disable;
   $("modalCancel").textContent = t.cancel;
 }
@@ -238,6 +248,29 @@ card.addEventListener("click", (e) => {
 
 $("lockBtn").addEventListener("click", () => invoke("set_locked", { locked: !S.settings.locked }));
 $("netBtn").addEventListener("click", () => invoke("open_network"));
+$("closeBtn").addEventListener("click", () => invoke("quit_app"));
+
+// Opacity button: toggles a slider; the background updates live, saved on release.
+$("opBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  $("opPop").hidden = !$("opPop").hidden;
+  $("opBtn").classList.toggle("on", !$("opPop").hidden);
+});
+$("opRange").addEventListener("input", (e) => {
+  const v = +e.target.value;
+  document.documentElement.style.setProperty("--alpha", v / 100);
+  $("opVal").textContent = `${v}%`;
+});
+$("opRange").addEventListener("change", (e) => {
+  S.settings.opacity = +e.target.value / 100;
+  invoke("set_opacity", { opacity: S.settings.opacity });
+});
+document.addEventListener("mousedown", (e) => {
+  if (!$("opPop").hidden && !e.target.closest("#opPop, #opBtn")) {
+    $("opPop").hidden = true;
+    $("opBtn").classList.remove("on");
+  }
+});
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Ctrl + mouse wheel: bigger / smaller text (10% steps, 80%–200%).
