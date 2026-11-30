@@ -79,10 +79,24 @@ fn set_locked(app: AppHandle, locked: bool) {
     apply_settings(&app, |c| c.locked = locked);
 }
 
-/// The widget's X button: quit WinDock completely (the user starts it again manually).
+/// The widget's X button: hide to the tray. Left-click the tray icon to show it
+/// again; right-click → Quit WinDock exits completely.
 #[tauri::command]
-fn quit_app(app: AppHandle) {
-    app.exit(0);
+fn hide_widget(app: AppHandle) {
+    set_widget_visible(&app, false);
+}
+
+pub fn set_widget_visible(app: &AppHandle, show: bool) {
+    if let Some(w) = app.get_webview_window(WIDGET) {
+        let _ = if show { w.show() } else { w.hide() };
+    }
+}
+
+pub fn toggle_widget(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(WIDGET) {
+        let visible = w.is_visible().unwrap_or(true);
+        set_widget_visible(app, !visible);
+    }
 }
 
 /// Opacity slider on the widget: background alpha 10%–100%.
@@ -109,9 +123,29 @@ fn set_expanded(state: State<AppState>, name: String, open: bool) {
     state.cfg_dirty.store(true, Ordering::Relaxed);
 }
 
+/// Theme button on the widget: "dark" or "light".
 #[tauri::command]
-fn resize(window: WebviewWindow, w: f64, h: f64) {
-    let _ = window.set_size(LogicalSize::new(w.max(120.0), h.max(60.0)));
+fn set_theme(app: AppHandle, theme: String) {
+    let t = if theme == "light" { "light" } else { "dark" };
+    apply_settings(&app, |c| c.theme = t.into());
+}
+
+/// Fit the native window to the card. While a left/top corner is being dragged,
+/// `keep_right` / `keep_bottom` keep the opposite edge fixed so the widget grows
+/// toward the dragged corner.
+#[tauri::command]
+fn resize(window: WebviewWindow, w: f64, h: f64, keep_right: Option<bool>, keep_bottom: Option<bool>) {
+    let size = LogicalSize::new(w.max(120.0), h.max(40.0));
+    let (kr, kb) = (keep_right.unwrap_or(false), keep_bottom.unwrap_or(false));
+    if kr || kb {
+        if let (Ok(pos), Ok(old), Ok(sf)) = (window.outer_position(), window.outer_size(), window.scale_factor()) {
+            let new = size.to_physical::<u32>(sf);
+            let x = if kr { pos.x + old.width as i32 - new.width as i32 } else { pos.x };
+            let y = if kb { pos.y + old.height as i32 - new.height as i32 } else { pos.y };
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+    let _ = window.set_size(size);
 }
 
 #[tauri::command]
@@ -323,8 +357,9 @@ fn main() {
             start_drag,
             set_locked,
             set_zoom,
-            quit_app,
+            hide_widget,
             set_opacity,
+            set_theme,
             set_expanded,
             resize,
             set_nic,

@@ -11,8 +11,10 @@ pub struct Config {
     pub locked: bool,
     pub zoom: f64,
     pub opacity: f64,
-    /// "vi" or "en"
-    pub lang: String,
+    /// "dark" or "light"
+    pub theme: String,
+    /// Collapse to the header after 5 minutes without the mouse over the widget.
+    pub auto_collapse: bool,
     /// Names of NICs whose detail panel the user collapsed (details are shown by default).
     pub collapsed: Vec<String>,
 }
@@ -25,7 +27,8 @@ impl Default for Config {
             locked: false,
             zoom: 1.0,
             opacity: 0.75,
-            lang: "vi".into(),
+            theme: "dark".into(),
+            auto_collapse: true,
             collapsed: Vec::new(),
         }
     }

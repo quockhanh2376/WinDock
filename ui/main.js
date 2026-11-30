@@ -1,30 +1,18 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const I18N = {
-  en: {
-    uptime: "Uptime", boot: "Boot time", cpu: "CPU", ram: "RAM", publicIp: "Public IP",
-    network: "Network adapters", internet: "Internet", disconnected: "Disconnected",
-    disabled: "Disabled", noIp: "No IPv4", mac: "MAC", gateway: "Gateway", dns: "DNS",
-    speed: "Speed", ipMode: "IP", dhcp: "DHCP", static: "Static", adapter: "Adapter",
-    copied: "Copied", days: (d) => `${d}d`, workgroup: "Workgroup", domain: "Domain",
-    confirmDisable: (n) => `Disable network adapter “${n}”? This computer may lose its network connection.`,
-    disable: "Disable", cancel: "Cancel", lock: "Lock position", unlock: "Unlock position",
-    openNet: "Open Network Connections", offline: "offline", error: "Error",
-    quit: "Close WinDock (run it again from the Start menu)", opacity: "Background opacity",
-  },
-  vi: {
-    uptime: "Đã chạy", boot: "Khởi động lúc", cpu: "CPU", ram: "RAM", publicIp: "IP Public",
-    network: "Card mạng", internet: "Internet", disconnected: "Mất kết nối",
-    disabled: "Đã tắt", noIp: "Chưa có IPv4", mac: "MAC", gateway: "Gateway", dns: "DNS",
-    speed: "Tốc độ", ipMode: "Cấp IP", dhcp: "DHCP", static: "Tĩnh", adapter: "Card",
-    copied: "Đã copy", days: (d) => `${d} ngày`, workgroup: "Workgroup", domain: "Domain",
-    confirmDisable: (n) => `Tắt card mạng “${n}”? Máy có thể mất kết nối mạng.`,
-    disable: "Tắt", cancel: "Huỷ", lock: "Khoá vị trí", unlock: "Mở khoá vị trí",
-    openNet: "Mở Network Connections", offline: "không có mạng", error: "Lỗi",
-    quit: "Đóng WinDock (chạy lại từ Start menu)", opacity: "Độ đậm nền",
-  },
+const T = {
+  internet: "Internet", disconnected: "Disconnected", disabled: "Disabled", noIp: "No IPv4",
+  mac: "MAC", gateway: "Gateway", dns: "DNS", speed: "Speed", ipMode: "IP", dhcp: "DHCP",
+  static: "Static", adapter: "Adapter", copied: "Copied", workgroup: "Workgroup", domain: "Domain",
+  network: "Network adapters", error: "Error", lock: "Lock position", unlock: "Unlock position",
+  light: "Light theme", dark: "Dark theme",
+  days: (d) => (d === 1 ? "1 day" : `${d} days`),
+  confirmDisable: (n) => `Disable network adapter “${n}”? This computer may lose its network connection.`,
 };
+
+const IDLE_MS = 5 * 60 * 1000; // auto-collapse after 5 minutes without hover
+const ZMIN = 0.8, ZMAX = 2;
 
 // Icons come from the shared SVG sprite (ui/assets/icons.svg).
 const ic = (id, cls = "") => `<svg class="ic ${cls}"><use href="assets/icons.svg#i-${id}"/></svg>`;
@@ -33,20 +21,20 @@ const S = {
   machine: null,
   nics: [],
   publicIp: null,
-  settings: { lang: "vi", zoom: 1, opacity: 0.75, locked: false, collapsed: [] },
+  settings: { zoom: 1, opacity: 0.75, locked: false, theme: "dark", auto_collapse: true, collapsed: [] },
 };
 const busy = new Set();
 const $ = (id) => document.getElementById(id);
-const L = () => I18N[S.settings.lang] || I18N.vi;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pad = (n) => String(n).padStart(2, "0");
+const root = document.documentElement;
 
 // ------------------------------------------------------------ formatting
 function fmtUptime(ms) {
   if (!ms || ms < 0) return "—";
   const s = Math.floor(ms / 1000);
   const d = Math.floor(s / 86400);
-  return `${L().days(d)} ${pad(Math.floor((s % 86400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+  return `${T.days(d)} ${pad(Math.floor((s % 86400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 function fmtDate(ms) {
   const d = new Date(ms);
@@ -62,36 +50,33 @@ const gb = (b) => (b / 1073741824).toFixed(1);
 
 // ------------------------------------------------------------ render
 function renderStatic() {
-  const t = L();
-  document.documentElement.lang = S.settings.lang;
-  document.documentElement.style.setProperty("--z", S.settings.zoom);
-  document.documentElement.style.setProperty("--alpha", S.settings.opacity);
-  document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t[el.dataset.i18n]));
+  const st = S.settings;
+  root.dataset.theme = st.theme === "light" ? "light" : "dark";
+  root.style.setProperty("--z", st.zoom);
+  root.style.setProperty("--alpha", st.opacity);
   const lb = $("lockBtn");
-  lb.innerHTML = ic(S.settings.locked ? "lock" : "unlock");
-  lb.classList.toggle("on", S.settings.locked);
-  lb.title = S.settings.locked ? t.unlock : t.lock;
+  lb.innerHTML = ic(st.locked ? "lock" : "unlock");
+  lb.classList.toggle("on", st.locked);
+  lb.title = st.locked ? T.unlock : T.lock;
+  card.classList.toggle("locked", st.locked);
+  const light = root.dataset.theme === "light";
+  // Shows the current theme; click to switch.
+  $("themeBtn").innerHTML = ic(light ? "sun" : "moon");
+  $("themeBtn").title = light ? `${T.light} — click for ${T.dark.toLowerCase()}` : `${T.dark} — click for ${T.light.toLowerCase()}`;
   $("netBtn").innerHTML = ic("net-cfg");
-  $("netBtn").title = t.openNet;
   $("opBtn").innerHTML = ic("opacity");
-  $("opBtn").title = t.opacity;
-  $("opLbl").textContent = t.opacity;
-  const op = Math.round(S.settings.opacity * 100);
+  const op = Math.round(st.opacity * 100);
   $("opRange").value = op;
   $("opVal").textContent = `${op}%`;
   $("closeBtn").innerHTML = ic("close");
-  $("closeBtn").title = t.quit;
-  $("modalOk").textContent = t.disable;
-  $("modalCancel").textContent = t.cancel;
 }
 
 function renderMachine() {
   const m = S.machine;
   if (!m) return;
-  const t = L();
   $("host").textContent = m.hostname || "—";
   $("host").dataset.copy = m.hostname;
-  $("sub").textContent = `${m.user} · ${m.part_of_domain ? t.domain : t.workgroup}: ${m.domain}`;
+  $("sub").textContent = `${m.user} · ${m.part_of_domain ? T.domain : T.workgroup}: ${m.domain}`;
   $("os").textContent = [m.os, m.os_version, m.build && `build ${m.build}`].filter(Boolean).join(" · ");
   $("boot").textContent = m.boot_ms ? fmtDate(m.boot_ms) : "—";
   tick();
@@ -109,31 +94,30 @@ function nicState(n) {
 }
 
 function renderNics() {
-  const t = L();
   const list = S.nics;
-  $("netTitle").textContent = `${t.network} (${list.length})`;
+  $("netTitle").textContent = `${T.network} (${list.length})`;
   $("nics").innerHTML = list.map((n) => {
     const state = nicState(n) + (n.tailscale ? " tailscale" : "");
     const open = !S.settings.collapsed.includes(n.name); // details shown by default
     const ip = n.ipv4[0];
-    const right = !n.enabled ? `<span class="nic-status">${t.disabled}</span>`
-      : !n.connected ? `<span class="nic-status">${n.ipv4.length ? t.noIp : t.disconnected}</span>`
+    const right = !n.enabled ? `<span class="nic-status">${T.disabled}</span>`
+      : !n.connected ? `<span class="nic-status">${n.ipv4.length ? T.noIp : T.disconnected}</span>`
       : `<span class="nic-ip mono copy" data-copy="${esc(ip)}">${esc(ip)}</span>`;
     const detail = [
-      [t.adapter, n.description, false],
+      [T.adapter, n.description, false],
       ...n.ipv4.slice(1).map((a) => ["IPv4", a, true]),
-      [t.mac, n.mac, true],
-      [t.gateway, n.gateways.join(", "), true],
-      [t.dns, n.dns.join(", "), true],
-      [t.speed, n.connected && !n.tailscale ? fmtSpeed(n.speed_bps) : "", false],
-      [t.ipMode, n.dhcp == null ? "" : n.dhcp ? t.dhcp : t.static, false],
+      [T.mac, n.mac, true],
+      [T.gateway, n.gateways.join(", "), true],
+      [T.dns, n.dns.join(", "), true],
+      [T.speed, n.connected && !n.tailscale ? fmtSpeed(n.speed_bps) : "", false],
+      [T.ipMode, n.dhcp == null ? "" : n.dhcp ? T.dhcp : T.static, false],
     ].filter(([, v]) => v)
       .map(([k, v, c]) => `<span class="lbl">${esc(k)}</span><span class="val${c ? " mono copy" : ""}"${c ? ` data-copy="${esc(v)}"` : ""}>${esc(v)}</span>`)
       .join("");
     return `<div class="nic ${state}${open ? " open" : ""}${busy.has(n.name) ? " busy" : ""}" data-name="${esc(n.name)}">
       <div class="nic-row nodrag" data-act="expand">
         <span class="chev">${ic("chevron")}</span>
-        <span class="nic-name"><span class="dot">${ic(n.tailscale ? "vpn" : n.wifi ? "wifi" : "lan")}</span><b title="${esc(n.description)}">${esc(n.name)}</b>${n.internet ? `<span class="tag">${t.internet}</span>` : ""}${n.tailscale ? `<span class="tag ts">Tailscale</span>` : ""}</span>
+        <span class="nic-name"><span class="dot">${ic(n.tailscale ? "vpn" : n.wifi ? "wifi" : "lan")}</span><b title="${esc(n.description)}">${esc(n.name)}</b>${n.internet ? `<span class="tag">${T.internet}</span>` : ""}${n.tailscale ? `<span class="tag ts">Tailscale</span>` : ""}</span>
         ${right}
         <label class="switch nodrag" data-act="toggle"><input type="checkbox"${n.enabled ? " checked" : ""}><span></span></label>
       </div>
@@ -147,6 +131,7 @@ function renderAll() {
   renderMachine();
   renderPublicIp();
   renderNics();
+  armIdle();
 }
 
 function tick() {
@@ -195,25 +180,54 @@ async function copy(text) {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    toast(`${L().copied}: ${text}`, "check");
+    toast(`${T.copied}: ${text}`, "check");
   } catch (e) {
-    toast(`${L().error}: ${e}`);
+    toast(`${T.error}: ${e}`);
   }
 }
 
 async function toggleNic(name, enable) {
-  if (!enable && !(await confirmBox(L().confirmDisable(name)))) return;
+  if (!enable && !(await confirmBox(T.confirmDisable(name)))) return;
   busy.add(name);
   renderNics();
   try {
     await invoke("set_nic", { name, enable });
   } catch (e) {
-    toast(`${L().error}: ${e}`);
+    toast(`${T.error}: ${e}`);
   } finally {
     busy.delete(name);
     renderNics();
   }
 }
+
+function closeOpacity() {
+  $("opPop").hidden = true;
+  $("opBtn").classList.remove("on");
+}
+
+// ------------------------------------------------------------ auto-collapse
+// After 5 minutes without the mouse over the widget it shrinks to the header
+// (machine name); hovering it expands it again. The top edge stays in place.
+let hovering = false;
+let idleTimer;
+function setMini(on) {
+  if (on) closeOpacity();
+  card.classList.toggle("mini", on);
+}
+function armIdle() {
+  clearTimeout(idleTimer);
+  if (!S.settings.auto_collapse) return setMini(false);
+  if (!hovering) idleTimer = setTimeout(() => setMini(true), IDLE_MS);
+}
+root.addEventListener("mouseenter", () => {
+  hovering = true;
+  clearTimeout(idleTimer);
+  setMini(false);
+});
+root.addEventListener("mouseleave", () => {
+  hovering = false;
+  armIdle();
+});
 
 // ------------------------------------------------------------ events
 const card = $("card");
@@ -248,7 +262,12 @@ card.addEventListener("click", (e) => {
 
 $("lockBtn").addEventListener("click", () => invoke("set_locked", { locked: !S.settings.locked }));
 $("netBtn").addEventListener("click", () => invoke("open_network"));
-$("closeBtn").addEventListener("click", () => invoke("quit_app"));
+$("closeBtn").addEventListener("click", () => invoke("hide_widget"));
+$("themeBtn").addEventListener("click", () => {
+  S.settings.theme = S.settings.theme === "light" ? "dark" : "light";
+  renderStatic();
+  invoke("set_theme", { theme: S.settings.theme });
+});
 
 // Opacity button: toggles a slider; the background updates live, saved on release.
 $("opBtn").addEventListener("click", (e) => {
@@ -258,7 +277,7 @@ $("opBtn").addEventListener("click", (e) => {
 });
 $("opRange").addEventListener("input", (e) => {
   const v = +e.target.value;
-  document.documentElement.style.setProperty("--alpha", v / 100);
+  root.style.setProperty("--alpha", v / 100);
   $("opVal").textContent = `${v}%`;
 });
 $("opRange").addEventListener("change", (e) => {
@@ -266,28 +285,68 @@ $("opRange").addEventListener("change", (e) => {
   invoke("set_opacity", { opacity: S.settings.opacity });
 });
 document.addEventListener("mousedown", (e) => {
-  if (!$("opPop").hidden && !e.target.closest("#opPop, #opBtn")) {
-    $("opPop").hidden = true;
-    $("opBtn").classList.remove("on");
-  }
+  if (!$("opPop").hidden && !e.target.closest("#opPop, #opBtn")) closeOpacity();
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-// Ctrl + mouse wheel: bigger / smaller text (10% steps, 80%–200%).
+function applyZoom(z) {
+  S.settings.zoom = z;
+  root.style.setProperty("--z", z);
+}
+
+// Ctrl + mouse wheel: bigger / smaller (10% steps).
 document.addEventListener("wheel", (e) => {
   if (!e.ctrlKey) return;
   e.preventDefault();
-  const z = Math.min(2, Math.max(0.8, +(S.settings.zoom + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
+  const z = Math.min(ZMAX, Math.max(ZMIN, +(S.settings.zoom + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
   if (z === S.settings.zoom) return;
-  S.settings.zoom = z;
-  document.documentElement.style.setProperty("--z", z);
+  applyZoom(z);
   invoke("set_zoom", { zoom: z });
 }, { passive: false });
+
+// Corner grips: drag to scale the whole widget. The opposite corner stays put.
+let anchor = null; // { keepRight, keepBottom } while a left/top corner is dragged
+let anchorTimer;
+document.querySelectorAll(".grip").forEach((g) => {
+  g.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || S.settings.locked) return;
+    e.preventDefault();
+    e.stopPropagation();
+    clearTimeout(anchorTimer);
+    const c = g.dataset.c;
+    const r = card.getBoundingClientRect();
+    const start = { x: e.screenX, y: e.screenY, z: S.settings.zoom, w: r.width, h: r.height };
+    const sx = c.includes("e") ? 1 : -1;
+    const sy = c.includes("s") ? 1 : -1;
+    anchor = { keepRight: sx < 0, keepBottom: sy < 0 };
+    g.setPointerCapture(e.pointerId);
+    card.classList.add("resizing");
+    const move = (ev) => {
+      const fx = ((ev.screenX - start.x) * sx) / start.w;
+      const fy = ((ev.screenY - start.y) * sy) / start.h;
+      const z = Math.min(ZMAX, Math.max(ZMIN, start.z * (1 + Math.max(fx, fy))));
+      applyZoom(+z.toFixed(3));
+    };
+    const up = () => {
+      g.removeEventListener("pointermove", move);
+      g.removeEventListener("pointerup", up);
+      g.removeEventListener("pointercancel", up);
+      card.classList.remove("resizing");
+      const z = Math.round(S.settings.zoom * 20) / 20; // the backend stores 5% steps
+      applyZoom(z);
+      invoke("set_zoom", { zoom: z });
+      anchorTimer = setTimeout(() => (anchor = null), 400);
+    };
+    g.addEventListener("pointermove", move);
+    g.addEventListener("pointerup", up);
+    g.addEventListener("pointercancel", up);
+  });
+});
 
 // Keep the native window exactly the size of the card.
 new ResizeObserver(() => {
   const r = card.getBoundingClientRect();
-  invoke("resize", { w: Math.ceil(r.width), h: Math.ceil(r.height) });
+  invoke("resize", { w: Math.ceil(r.width), h: Math.ceil(r.height), ...(anchor || {}) });
 }).observe(card);
 
 async function init() {

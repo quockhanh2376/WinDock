@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,49 +15,59 @@
         <div id="sub" class="sub"></div>
       </div>
       <div class="head-btns">
-        <button id="netBtn" class="icon-btn nodrag" type="button"></button>
-        <button id="opBtn" class="icon-btn nodrag" type="button"></button>
+        <button id="netBtn" class="icon-btn nodrag" type="button" title="Open Network Connections"></button>
+        <button id="themeBtn" class="icon-btn nodrag" type="button"></button>
+        <button id="opBtn"class="icon-btn nodrag" type="button" title="Background opacity"></button>
         <button id="lockBtn" class="icon-btn nodrag" type="button"></button>
-        <button id="closeBtn" class="icon-btn close nodrag" type="button"></button>
+        <button id="closeBtn" class="icon-btn close nodrag" type="button" title="Hide to tray (click the tray icon to show; right-click it → Quit to exit)"></button>
       </div>
     </header>
-    <div id="opPop" class="op-pop nodrag" hidden>
-      <span class="lbl" id="opLbl"></span>
-      <input id="opRange" type="range" min="10" max="100" step="5">
-      <span id="opVal" class="mono"></span>
+
+    <div id="body" class="body">
+      <div id="opPop" class="op-pop nodrag" hidden>
+        <span class="lbl">Background opacity</span>
+        <input id="opRange" type="range" min="10" max="100" step="5">
+        <span id="opVal" class="mono"></span>
+      </div>
+      <div class="os"><svg class="ic"><use href="assets/icons.svg#i-host"/></svg><span id="os"></span></div>
+
+      <section class="sec kv">
+        <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-uptime"/></svg><span>Uptime</span></span><span id="uptime" class="val mono strong"></span>
+        <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-power"/></svg><span>Boot time</span></span><span id="boot" class="val mono strong"></span>
+      </section>
+
+      <section class="sec meters">
+        <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-cpu"/></svg><span>CPU</span></span>
+        <div class="bar"><i id="cpuBar"></i></div>
+        <span id="cpuVal" class="val mono num"></span>
+        <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-ram"/></svg><span>RAM</span></span>
+        <div class="bar"><i id="ramBar"></i></div>
+        <span id="ramVal" class="val mono num"></span>
+      </section>
+
+      <section class="sec kv">
+        <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-wan"/></svg><span>Public IP</span></span><span id="pubip" class="val mono strong copy nodrag"></span>
+      </section>
+
+      <section class="sec">
+        <div class="sec-title"><svg class="ic"><use href="assets/icons.svg#i-lan"/></svg><span id="netTitle"></span></div>
+        <div id="nics" class="nics"></div>
+      </section>
     </div>
-    <div class="os"><svg class="ic"><use href="assets/icons.svg#i-host"/></svg><span id="os"></span></div>
 
-    <section class="sec kv">
-      <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-uptime"/></svg><span data-i18n="uptime"></span></span><span id="uptime" class="val mono strong"></span>
-      <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-power"/></svg><span data-i18n="boot"></span></span><span id="boot" class="val mono"></span>
-    </section>
-
-    <section class="sec meters">
-      <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-cpu"/></svg><span data-i18n="cpu"></span></span>
-      <div class="bar"><i id="cpuBar"></i></div>
-      <span id="cpuVal" class="val mono num"></span>
-      <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-ram"/></svg><span data-i18n="ram"></span></span>
-      <div class="bar"><i id="ramBar"></i></div>
-      <span id="ramVal" class="val mono num"></span>
-    </section>
-
-    <section class="sec kv">
-      <span class="lbl"><svg class="ic"><use href="assets/icons.svg#i-wan"/></svg><span data-i18n="publicIp"></span></span><span id="pubip" class="val mono copy nodrag"></span>
-    </section>
-
-    <section class="sec">
-      <div class="sec-title"><svg class="ic"><use href="assets/icons.svg#i-lan"/></svg><span id="netTitle"></span></div>
-      <div id="nics" class="nics"></div>
-    </section>
+    <!-- Drag a corner to scale the whole widget (disabled while the position is locked). -->
+    <div class="grip nw nodrag" data-c="nw"></div>
+    <div class="grip ne nodrag" data-c="ne"></div>
+    <div class="grip sw nodrag" data-c="sw"></div>
+    <div class="grip se nodrag" data-c="se"></div>
 
     <div id="toast" class="toast"></div>
     <div id="modal" class="modal nodrag" hidden>
       <div class="modal-box">
         <p><svg class="ic ic-warn"><use href="assets/icons.svg#i-warn"/></svg><span id="modalText"></span></p>
         <div class="modal-btns">
-          <button id="modalCancel" class="btn" type="button"></button>
-          <button id="modalOk" class="btn danger" type="button"></button>
+          <button id="modalCancel" class="btn" type="button">Cancel</button>
+          <button id="modalOk" class="btn danger" type="button">Disable</button>
         </div>
       </div>
     </div>
