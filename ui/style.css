@@ -8,6 +8,7 @@
   --line: rgba(255, 255, 255, 0.08);
   --accent: #5cc8ff;
   --inet: #3ee08f;
+  --ts: #a78bfa;
   --up: #e9ecf1;
   --danger: #ff6b6b;
   --bar: rgba(255, 255, 255, 0.1);
@@ -51,12 +52,13 @@ button { font: inherit; color: inherit; }
 .os { color: var(--muted); font-size: 0.82rem; margin-top: 0.35rem; }
 .head-btns { display: flex; gap: 0.25rem; }
 .icon-btn {
-  width: 1.9rem; height: 1.9rem; padding: 0; border: 0; border-radius: 0.45rem;
-  background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer;
+  width: 2.2rem; height: 2.2rem; padding: 0; border: 0; border-radius: 0.5rem;
+  background: transparent; color: #c9d1dc; display: grid; place-items: center; cursor: pointer;
 }
 .icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--fg); }
 .icon-btn.on { color: var(--accent); }
-.icon-btn .ic { font-size: 1.1rem; }
+/* Lock + Network Connections buttons: 15% larger, bolder stroke for clarity. */
+.icon-btn .ic { font-size: 1.27rem; stroke-width: 2.1; }
 
 /* sprite icons next to labels */
 .lbl, .os, .sec-title { display: inline-flex; align-items: center; gap: 0.35rem; }
@@ -98,6 +100,8 @@ button { font: inherit; color: inherit; }
 .nic.internet .tag { background: rgba(62, 224, 143, 0.16); color: var(--inet); }
 .nic.internet .nic-ip { color: var(--inet); }
 .nic.up .dot { color: var(--up); }
+.nic .tag.ts { background: rgba(167, 139, 250, 0.16); color: var(--ts); }
+.nic.tailscale.up .dot, .nic.tailscale.up .nic-ip { color: var(--ts); }
 .nic.down .nic-row > *:not(.switch) { opacity: 0.42; }
 .nic.busy { opacity: 0.6; pointer-events: none; }
 

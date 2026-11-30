@@ -79,12 +79,19 @@ fn set_locked(app: AppHandle, locked: bool) {
     apply_settings(&app, |c| c.locked = locked);
 }
 
+/// Ctrl + mouse wheel on the widget: zoom between 80% and 200%.
+#[tauri::command]
+fn set_zoom(app: AppHandle, zoom: f64) {
+    let z = (zoom.clamp(0.8, 2.0) * 20.0).round() / 20.0;
+    apply_settings(&app, |c| c.zoom = z);
+}
+
 #[tauri::command]
 fn set_expanded(state: State<AppState>, name: String, open: bool) {
     let mut c = state.cfg.lock().unwrap();
-    c.expanded.retain(|n| n != &name);
-    if open {
-        c.expanded.push(name);
+    c.collapsed.retain(|n| n != &name);
+    if !open {
+        c.collapsed.push(name);
     }
     state.cfg_dirty.store(true, Ordering::Relaxed);
 }
@@ -302,6 +309,7 @@ fn main() {
             get_snapshot,
             start_drag,
             set_locked,
+            set_zoom,
             set_expanded,
             resize,
             set_nic,

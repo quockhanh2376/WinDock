@@ -13,8 +13,8 @@ pub struct Config {
     pub opacity: f64,
     /// "vi" or "en"
     pub lang: String,
-    /// Names of NICs whose detail panel is open.
-    pub expanded: Vec<String>,
+    /// Names of NICs whose detail panel the user collapsed (details are shown by default).
+    pub collapsed: Vec<String>,
 }
 
 impl Default for Config {
@@ -26,7 +26,7 @@ impl Default for Config {
             zoom: 1.0,
             opacity: 0.75,
             lang: "vi".into(),
-            expanded: Vec::new(),
+            collapsed: Vec::new(),
         }
     }
 }

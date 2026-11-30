@@ -31,7 +31,7 @@ const S = {
   machine: null,
   nics: [],
   publicIp: null,
-  settings: { lang: "vi", zoom: 1, opacity: 0.75, locked: false, expanded: [] },
+  settings: { lang: "vi", zoom: 1, opacity: 0.75, locked: false, collapsed: [] },
 };
 const busy = new Set();
 const $ = (id) => document.getElementById(id);
@@ -103,8 +103,8 @@ function renderNics() {
   const list = S.nics;
   $("netTitle").textContent = `${t.network} (${list.length})`;
   $("nics").innerHTML = list.map((n) => {
-    const state = nicState(n);
-    const open = S.settings.expanded.includes(n.name);
+    const state = nicState(n) + (n.tailscale ? " tailscale" : "");
+    const open = !S.settings.collapsed.includes(n.name); // details shown by default
     const ip = n.ipv4[0];
     const right = !n.enabled ? `<span class="nic-status">${t.disabled}</span>`
       : !n.connected ? `<span class="nic-status">${n.ipv4.length ? t.noIp : t.disconnected}</span>`
@@ -115,7 +115,7 @@ function renderNics() {
       [t.mac, n.mac, true],
       [t.gateway, n.gateways.join(", "), true],
       [t.dns, n.dns.join(", "), true],
-      [t.speed, n.connected ? fmtSpeed(n.speed_bps) : "", false],
+      [t.speed, n.connected && !n.tailscale ? fmtSpeed(n.speed_bps) : "", false],
       [t.ipMode, n.dhcp == null ? "" : n.dhcp ? t.dhcp : t.static, false],
     ].filter(([, v]) => v)
       .map(([k, v, c]) => `<span class="lbl">${esc(k)}</span><span class="val${c ? " mono copy" : ""}"${c ? ` data-copy="${esc(v)}"` : ""}>${esc(v)}</span>`)
@@ -123,7 +123,7 @@ function renderNics() {
     return `<div class="nic ${state}${open ? " open" : ""}${busy.has(n.name) ? " busy" : ""}" data-name="${esc(n.name)}">
       <div class="nic-row nodrag" data-act="expand">
         <span class="chev">${ic("chevron")}</span>
-        <span class="nic-name"><span class="dot">${ic(n.wifi ? "wifi" : "lan")}</span><b title="${esc(n.description)}">${esc(n.name)}</b>${n.internet ? `<span class="tag">${t.internet}</span>` : ""}</span>
+        <span class="nic-name"><span class="dot">${ic(n.tailscale ? "vpn" : n.wifi ? "wifi" : "lan")}</span><b title="${esc(n.description)}">${esc(n.name)}</b>${n.internet ? `<span class="tag">${t.internet}</span>` : ""}${n.tailscale ? `<span class="tag ts">Tailscale</span>` : ""}</span>
         ${right}
         <label class="switch nodrag" data-act="toggle"><input type="checkbox"${n.enabled ? " checked" : ""}><span></span></label>
       </div>
@@ -231,7 +231,7 @@ card.addEventListener("click", (e) => {
   } else if (act === "expand") {
     const open = !nicEl.classList.contains("open");
     nicEl.classList.toggle("open", open);
-    S.settings.expanded = S.settings.expanded.filter((n) => n !== name).concat(open ? [name] : []);
+    S.settings.collapsed = S.settings.collapsed.filter((n) => n !== name).concat(open ? [] : [name]);
     invoke("set_expanded", { name, open });
   }
 });
@@ -239,6 +239,17 @@ card.addEventListener("click", (e) => {
 $("lockBtn").addEventListener("click", () => invoke("set_locked", { locked: !S.settings.locked }));
 $("netBtn").addEventListener("click", () => invoke("open_network"));
 document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Ctrl + mouse wheel: bigger / smaller text (10% steps, 80%–200%).
+document.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const z = Math.min(2, Math.max(0.8, +(S.settings.zoom + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
+  if (z === S.settings.zoom) return;
+  S.settings.zoom = z;
+  document.documentElement.style.setProperty("--z", z);
+  invoke("set_zoom", { zoom: z });
+}, { passive: false });
 
 // Keep the native window exactly the size of the card.
 new ResizeObserver(() => {

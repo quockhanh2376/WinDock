@@ -74,7 +74,8 @@ impl Collector {
         let q = |sql: &str| Self::query(&self.std, sql);
 
         let adapters = q("SELECT Name, InterfaceDescription, InterfaceIndex, PermanentAddress, State, \
-             MediaConnectState, Speed, NdisPhysicalMedium FROM MSFT_NetAdapter WHERE ConnectorPresent = TRUE");
+             MediaConnectState, Speed, NdisPhysicalMedium FROM MSFT_NetAdapter \
+             WHERE ConnectorPresent = TRUE OR InterfaceDescription LIKE 'Tailscale%'");
 
         let mut ips: HashMap<u32, Vec<String>> = HashMap::new();
         for r in q("SELECT InterfaceIndex, IPAddress, PrefixLength FROM MSFT_NetIPAddress WHERE AddressFamily = 2") {
@@ -125,11 +126,14 @@ impl Collector {
                 let media_up = n(r, "MediaConnectState") == Some(1);
                 let ipv4 = if enabled && media_up { ips.get(&index).cloned().unwrap_or_default() } else { vec![] };
                 let medium = n(r, "NdisPhysicalMedium").unwrap_or(0);
+                let description = s(r, "InterfaceDescription");
+                let tailscale = description.starts_with("Tailscale");
                 Nic {
                     index,
                     name: s(r, "Name"),
-                    description: s(r, "InterfaceDescription"),
-                    wifi: matches!(medium, 1 | 9),
+                    wifi: !tailscale && matches!(medium, 1 | 9),
+                    tailscale,
+                    description,
                     enabled,
                     connected: enabled && media_up && !ipv4.is_empty(),
                     internet: false,

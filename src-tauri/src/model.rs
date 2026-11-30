@@ -18,13 +18,15 @@ pub struct Machine {
     pub boot_ms: i64,
 }
 
-/// One physical network adapter.
+/// One physical network adapter (or the Tailscale tunnel, if installed).
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Nic {
     pub index: u32,
     pub name: String,
     pub description: String,
     pub wifi: bool,
+    /// Tailscale virtual adapter (shown even though it is not physical).
+    pub tailscale: bool,
     /// Adapter is enabled (not "Disabled" in Network Connections).
     pub enabled: bool,
     /// Media connected and has at least one IPv4 address.

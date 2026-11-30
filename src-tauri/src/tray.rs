@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::{apply_settings, platform, AppState};
 
-const ZOOMS: [f64; 5] = [0.8, 0.9, 1.0, 1.25, 1.5];
+const ZOOMS: [f64; 7] = [0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0];
 const OPACITIES: [f64; 4] = [0.45, 0.6, 0.75, 0.9];
 const LANGS: [(&str, &str); 2] = [("vi", "Tiếng Việt"), ("en", "English")];
 
@@ -26,7 +26,7 @@ fn label(lang: &str, key: &str) -> &'static str {
     match key {
         "lock" => if vi { "Khoá vị trí" } else { "Lock position" },
         "autostart" => if vi { "Khởi động cùng Windows (Admin)" } else { "Start with Windows (Admin)" },
-        "zoom" => if vi { "Cỡ hiển thị" } else { "Size" },
+        "zoom" => if vi { "Cỡ chữ / hiển thị (Ctrl + lăn chuột)" } else { "Text size (Ctrl + wheel)" },
         "opacity" => if vi { "Độ đậm nền" } else { "Background opacity" },
         "lang" => if vi { "Ngôn ngữ" } else { "Language" },
         "network" => if vi { "Mở Network Connections" } else { "Open Network Connections" },
