@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod log;
 mod model;
 mod platform;
 mod publicip;
@@ -443,10 +444,58 @@ fn spawn_public_ip(app: AppHandle, poke: mpsc::Receiver<()>) {
 
 // ---------------------------------------------------------------- main
 
-fn main() {
-    if !platform::single_instance() {
+/// At logon the Scheduled Task can start WinDock before Explorer has created the
+/// desktop and the taskbar. Wait for them (up to 2 minutes) so the tray icon can
+/// be added and the widget is placed above the desktop, not under it.
+fn wait_for_shell() {
+    let start = std::time::Instant::now();
+    if platform::desktop::shell_ready() {
         return;
     }
+    log::write("explorer not ready yet; waiting for the desktop and taskbar");
+    while !platform::desktop::shell_ready() && start.elapsed() < Duration::from_secs(120) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    // Give Explorer a moment to finish setting up the notification area.
+    std::thread::sleep(Duration::from_secs(2));
+    log::write(&format!(
+        "explorer ready={} after {:.1}s",
+        platform::desktop::shell_ready(),
+        start.elapsed().as_secs_f32()
+    ));
+}
+
+/// Add the tray icon, retrying for a while if the notification area refuses it.
+fn build_tray(app: &AppHandle) {
+    for attempt in 1..=30 {
+        match tray::build(app) {
+            Ok(()) => {
+                if attempt > 1 {
+                    log::write(&format!("tray icon added on attempt {attempt}"));
+                }
+                return;
+            }
+            Err(e) => {
+                log::write(&format!("tray icon attempt {attempt} failed: {e}"));
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+}
+
+fn main() {
+    log::write(&format!(
+        "start v{} exe={} elevated={}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+        platform::is_elevated()
+    ));
+    if !platform::single_instance() {
+        log::write("another WinDock is already running; exiting");
+        return;
+    }
+    std::panic::set_hook(Box::new(|info| log::write(&format!("panic: {info}"))));
+    wait_for_shell();
     let (net_tx, net_rx) = mpsc::channel();
     let (ip_tx, ip_rx) = mpsc::channel();
 
@@ -475,15 +524,22 @@ fn main() {
         ])
         .setup(move |app| {
             let h = app.handle().clone();
-            tray::build(&h)?;
-            create_widget(&h)?;
+            build_tray(&h);
+            if let Err(e) = create_widget(&h) {
+                log::write(&format!("create_widget failed: {e}"));
+                return Err(e.into());
+            }
+            log::write("widget shown");
             spawn_stats(h.clone());
             spawn_net(h.clone(), net_rx);
             spawn_public_ip(h, ip_rx);
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building WinDock")
+        .unwrap_or_else(|e| {
+            log::write(&format!("failed to start: {e}"));
+            std::process::exit(1);
+        })
         .run(|app, event| match event {
             // Keep running in the tray; only "Quit" (exit code set) ends the app.
             RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),

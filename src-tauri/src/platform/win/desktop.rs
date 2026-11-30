@@ -45,8 +45,33 @@ pub fn attach(hwnd: isize) {
                 WINEVENT_OUTOFCONTEXT,
             );
         }
+        // WinDock usually runs elevated; UIPI drops messages from the
+        // non-elevated Explorer unless they are explicitly allowed.
+        ChangeWindowMessageFilterEx(h, taskbar_created_msg(), MSGFLT_ALLOW, null_mut());
         place(h, false);
     }
+}
+
+/// True once Explorer's desktop (Progman) and taskbar exist. At logon WinDock
+/// can start before Explorer; placing the widget before the desktop exists can
+/// leave it hidden underneath the desktop once Explorer creates it.
+pub fn shell_ready() -> bool {
+    let progman = super::wide("Progman");
+    let tray = super::wide("Shell_TrayWnd");
+    unsafe {
+        !FindWindowW(progman.as_ptr(), std::ptr::null()).is_null()
+            && !FindWindowW(tray.as_ptr(), std::ptr::null()).is_null()
+    }
+}
+
+/// Explorer broadcasts this registered message to all top-level windows when it
+/// (re)starts, e.g. after logon or after explorer.exe crashed/restarted.
+fn taskbar_created_msg() -> u32 {
+    static MSG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MSG.get_or_init(|| {
+        let name = super::wide("TaskbarCreated");
+        unsafe { RegisterWindowMessageW(name.as_ptr()) }
+    })
 }
 
 unsafe fn place(h: HWND, front: bool) {
@@ -70,6 +95,11 @@ unsafe extern "system" fn subclass_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    if msg == taskbar_created_msg() {
+        // Explorer (re)started: its new desktop window may now sit above us.
+        crate::log::write("explorer (re)started: re-placing widget on the desktop layer");
+        place(h, false);
+    }
     match msg {
         WM_WINDOWPOSCHANGING => {
             let pos = &mut *(lp as *mut WINDOWPOS);
