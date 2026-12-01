@@ -55,6 +55,7 @@ struct Snapshot {
     public_ip: Option<String>,
     settings: config::Config,
     elevated: bool,
+    version: &'static str,
 }
 
 #[tauri::command]
@@ -65,6 +66,7 @@ fn get_snapshot(state: State<AppState>) -> Snapshot {
         public_ip: state.public_ip.lock().unwrap().clone(),
         settings: state.cfg.lock().unwrap().clone(),
         elevated: platform::is_elevated(),
+        version: env!("CARGO_PKG_VERSION"),
     }
 }
 
@@ -160,11 +162,17 @@ fn resize(
         }
     }
     let (kr, kb) = (keep_right.unwrap_or(false), keep_bottom.unwrap_or(false));
-    if kr || kb {
-        if let (Ok(pos), Ok(old), Ok(sf)) = (window.outer_position(), window.outer_size(), window.scale_factor()) {
-            let new = size.to_physical::<u32>(sf);
-            let x = if kr { pos.x + old.width as i32 - new.width as i32 } else { pos.x };
-            let y = if kb { pos.y + old.height as i32 - new.height as i32 } else { pos.y };
+    if let (Ok(pos), Ok(old), Ok(sf)) = (window.outer_position(), window.outer_size(), window.scale_factor()) {
+        let new = size.to_physical::<u32>(sf);
+        let (w, h) = (new.width as i32, new.height as i32);
+        let mut x = if kr { pos.x + old.width as i32 - w } else { pos.x };
+        let mut y = if kb { pos.y + old.height as i32 - h } else { pos.y };
+        // Never let the widget grow under the taskbar / off the work area.
+        if let Some((l, t, r, b, _)) = work_area(&window, x, y, w, h) {
+            x = x.min(r - w).max(l);
+            y = y.min(b - h).max(t);
+        }
+        if (x, y) != (pos.x, pos.y) {
             let _ = window.set_position(PhysicalPosition::new(x, y));
         }
     }
@@ -229,7 +237,8 @@ fn snapped_position(
         Some("bottom") => b - gap - h,
         _ => pos.y,
     };
-    Some(PhysicalPosition::new(x, y))
+    // Taller / wider than the work area: keep the header (top-left) on screen.
+    Some(PhysicalPosition::new(x.max(l), y.max(t)))
 }
 
 /// After a drag: snap to any work-area edge within SNAP_DISTANCE, remember which.
@@ -239,7 +248,9 @@ fn snap_after_drag(app: &AppHandle) {
     let (w, h) = (size.width as i32, size.height as i32);
     let Some((l, t, r, b, sf)) = work_area(&win, pos.x, pos.y, w, h) else { return };
     let reach = ((SNAP_DISTANCE + SNAP_GAP) * sf).round() as i32;
-    let near = |d: i32| d.abs() <= reach;
+    // `d` is the free space between the widget and an edge; negative means the widget
+    // was dropped past that edge (e.g. over the taskbar), which also snaps to it.
+    let near = |d: i32| d <= reach;
     let snap_x = if near(pos.x - l) {
         Some("left")
     } else if near(r - (pos.x + w)) {

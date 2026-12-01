@@ -11,8 +11,25 @@
   Sleep 1500
 !macroend
 
+; Clean install: every new install starts from the new app with default settings.
+; Removes the old program files, the saved settings (config.json), the WebView data
+; (cache / local storage) and the old log. The "WinDock" logon task (Start with
+; Windows) is kept: it points at the same exe path and needs admin to recreate.
+!macro WINDOCK_WIPE
+  DetailPrint "Removing the previous WinDock version and its settings..."
+  ReadEnvStr $1 APPDATA
+  ReadEnvStr $2 LOCALAPPDATA
+  StrCmp $1 "" +2
+    RMDir /r "$1\WinDock"
+  StrCmp $2 "" +2
+    RMDir /r "$2\app.windock.widget"
+  Delete "$INSTDIR\windock.exe"
+  Delete "$INSTDIR\windock.log"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro WINDOCK_STOP
+  !insertmacro WINDOCK_WIPE
 !macroend
 
 ; After an install/update, start WinDock again through its elevated logon task

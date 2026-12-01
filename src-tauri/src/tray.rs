@@ -6,6 +6,7 @@ use crate::{apply_settings, platform, AppState};
 
 const ZOOMS: [f64; 7] = [0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0];
 const OPACITIES: [f64; 4] = [0.45, 0.6, 0.75, 0.9];
+const ABOUT: &str = concat!("WinDock v", env!("CARGO_PKG_VERSION"), " · by ZonNguyen");
 
 pub struct Tray {
     lock: CheckMenuItem<Wry>,
@@ -66,6 +67,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         Submenu::with_id_and_items(app, "zoom", "Size (Ctrl + wheel or drag a corner)", true, &refs(&zoom))?;
     let opacity_menu = Submenu::with_id_and_items(app, "opacity", "Background opacity", true, &refs(&opacity))?;
 
+    let about = MenuItem::with_id(app, "about", ABOUT, false, None::<&str>)?;
+    let sep_about = PredefinedMenuItem::separator(app)?;
     let toggle = MenuItem::with_id(app, "toggle", "Show / hide widget", true, None::<&str>)?;
     let sep0 = PredefinedMenuItem::separator(app)?;
     let network = MenuItem::with_id(app, "network", "Open Network Connections", true, None::<&str>)?;
@@ -76,6 +79,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &about,
+            &sep_about,
             &toggle,
             &sep0,
             &lock,
@@ -99,7 +104,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     };
     TrayIconBuilder::with_id("main")
         .icon(tauri::image::Image::from_bytes(png)?)
-        .tooltip("WinDock")
+        .tooltip(ABOUT)
         .menu(&menu)
         // Left-click shows/hides the widget; right-click opens the menu (Quit exits).
         .show_menu_on_left_click(false)

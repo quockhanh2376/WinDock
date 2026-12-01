@@ -208,6 +208,12 @@ button { font: inherit; color: inherit; }
 .card.locked .grip { display: none; }
 
 /* toast + modal */
+.foot {
+  display: flex; justify-content: space-between; align-items: center;
+  border-top: 1px solid var(--line); margin-top: 0.65rem; padding-top: 0.5rem;
+  color: var(--dim); font-size: 0.8rem; font-weight: 500;
+}
+.foot .ver, .foot .author { color: var(--muted); font-weight: 600; }
 .toast {
   position: absolute; left: 50%; bottom: 0.7rem; transform: translate(-50%, 0.5rem);
   background: rgba(0, 0, 0, 0.85); color: #fff; padding: 0.3rem 0.7rem; border-radius: 0.4rem;

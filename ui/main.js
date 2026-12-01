@@ -362,6 +362,7 @@ async function init() {
   S.nics = snap.nics;
   S.publicIp = snap.public_ip;
   S.settings = snap.settings;
+  $("ver").textContent = `v${snap.version}`;
   renderAll();
   setInterval(tick, 1000);
 }
