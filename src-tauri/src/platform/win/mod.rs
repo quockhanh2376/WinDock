@@ -2,9 +2,11 @@ pub mod autostart;
 pub mod desktop;
 mod elevate;
 mod info;
+mod tray_promote;
 
 pub use elevate::is_elevated;
 pub use info::Collector;
+pub use tray_promote::promote_tray_icon;
 
 use std::os::windows::process::CommandExt;
 use std::process::Command;

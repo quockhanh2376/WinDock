@@ -47,6 +47,11 @@ fn path() -> Option<PathBuf> {
     Some(base.join("WinDock").join("config.json"))
 }
 
+/// False on the first run after a (clean) install: no settings saved yet.
+pub fn exists() -> bool {
+    path().map(|p| p.exists()).unwrap_or(false)
+}
+
 pub fn load() -> Config {
     path()
         .and_then(|p| std::fs::read_to_string(p).ok())

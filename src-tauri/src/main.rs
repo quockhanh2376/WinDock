@@ -509,6 +509,7 @@ fn main() {
     wait_for_shell();
     let (net_tx, net_rx) = mpsc::channel();
     let (ip_tx, ip_rx) = mpsc::channel();
+    let first_run = !config::exists();
 
     tauri::Builder::default()
         .manage(AppState {
@@ -536,6 +537,21 @@ fn main() {
         .setup(move |app| {
             let h = app.handle().clone();
             build_tray(&h);
+            if first_run {
+                // First run after install: show the tray icon on the taskbar instead of
+                // the "^" overflow. Later the user's own choice in Settings is kept.
+                config::save(&h.state::<AppState>().cfg.lock().unwrap());
+                std::thread::spawn(|| {
+                    for _ in 0..30 {
+                        std::thread::sleep(Duration::from_secs(1));
+                        if platform::promote_tray_icon() {
+                            log::write("tray icon promoted to the taskbar");
+                            return;
+                        }
+                    }
+                    log::write("tray icon entry not found; left in the overflow");
+                });
+            }
             if let Err(e) = create_widget(&h) {
                 log::write(&format!("create_widget failed: {e}"));
                 return Err(e.into());
