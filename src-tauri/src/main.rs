@@ -537,6 +537,22 @@ fn main() {
         .setup(move |app| {
             let h = app.handle().clone();
             build_tray(&h);
+            {
+                let h = h.clone();
+                std::thread::spawn(move || {
+                    if first_run {
+                        // Start with Windows by default (per-user Run key, no admin).
+                        match platform::autostart::enable_default() {
+                            Ok(()) => log::write("start with Windows: on (default)"),
+                            Err(e) => log::write(&format!("start with Windows default failed: {e}")),
+                        }
+                    }
+                    platform::autostart::tidy();
+                    let on = platform::autostart::is_enabled();
+                    log::write(&format!("autostart: task={} enabled={on}", platform::autostart::task_exists()));
+                    tray::set_autostart_checked(&h, on);
+                });
+            }
             if first_run {
                 // First run after install: show the tray icon on the taskbar instead of
                 // the "^" overflow. Later the user's own choice in Settings is kept.

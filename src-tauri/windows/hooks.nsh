@@ -42,4 +42,6 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro WINDOCK_STOP
+  ; Per-user "Start with Windows" entry (the default since v2.0.4).
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "WinDock"
 !macroend

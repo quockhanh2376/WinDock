@@ -41,7 +41,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Start with Windows (Admin)",
+        "Start with Windows",
         true,
         platform::autostart::is_enabled(),
         None::<&str>,
@@ -157,6 +157,12 @@ fn on_menu(app: &AppHandle, id: &str) {
                 apply_settings(app, |c| c.opacity = v);
             }
         }
+    }
+}
+
+pub fn set_autostart_checked(app: &AppHandle, on: bool) {
+    if let Some(tray) = app.try_state::<Tray>() {
+        let _ = tray.autostart.set_checked(on);
     }
 }
 
