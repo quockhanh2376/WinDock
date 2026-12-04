@@ -78,6 +78,7 @@ function renderMachine() {
   $("host").dataset.copy = m.hostname;
   $("sub").textContent = `${m.user} · ${m.part_of_domain ? T.domain : T.workgroup}: ${m.domain}`;
   $("os").textContent = [m.os, m.os_version, m.build && `build ${m.build}`].filter(Boolean).join(" · ");
+  $("cpuSpec").textContent = m.cpu || "—";
   $("boot").textContent = m.boot_ms ? fmtDate(m.boot_ms) : "—";
   tick();
 }

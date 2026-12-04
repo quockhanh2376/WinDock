@@ -105,6 +105,8 @@ button { font: inherit; color: inherit; }
 .host { font-size: 1.45rem; font-weight: 700; color: var(--strong); line-height: 1.2; letter-spacing: -0.01em; display: inline-block; padding: 0 0.2rem; margin-left: -0.2rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 .sub { color: var(--muted); font-size: 0.95rem; font-weight: 500; margin-top: 0.1rem; }
 .os { color: var(--muted); font-size: 0.9rem; font-weight: 500; margin-top: 0.35rem; }
+.os.cpu-spec { margin-top: 0.2rem; align-items: flex-start; }
+.os.cpu-spec .ic { margin-top: 0.1em; flex: none; }
 .head-btns { display: flex; gap: 0.15rem; }
 .icon-btn {
   width: 2.2rem; height: 2.2rem; padding: 0; border: 0; border-radius: 0.5rem;

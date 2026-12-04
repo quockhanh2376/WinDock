@@ -89,7 +89,11 @@ fn hide_widget(app: AppHandle) {
     set_widget_visible(&app, false);
 }
 
+/// The user hid the widget (X button or tray). Every start begins shown.
+static USER_HIDDEN: AtomicBool = AtomicBool::new(false);
+
 pub fn set_widget_visible(app: &AppHandle, show: bool) {
+    USER_HIDDEN.store(!show, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window(WIDGET) {
         let _ = if show { w.show() } else { w.hide() };
     }
@@ -349,6 +353,42 @@ fn initial_position(win: &WebviewWindow, x: Option<i32>, y: Option<i32>) -> Phys
 
 // ---------------------------------------------------------------- background work
 
+/// Unless the user hid it, keep the widget visible on the desktop. At logon Explorer
+/// can bring up its desktop after WinDock and cover the widget; re-place it then.
+/// Checked every second for the first 3 minutes, then every 5 seconds.
+fn spawn_keep_visible(app: AppHandle) {
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        loop {
+            let fast = start.elapsed() < Duration::from_secs(180);
+            std::thread::sleep(Duration::from_secs(if fast { 1 } else { 5 }));
+            if USER_HIDDEN.load(Ordering::SeqCst) {
+                continue;
+            }
+            let Some(reason) = platform::desktop::hidden_reason() else { continue };
+            if reason == platform::desktop::UNDER_DESKTOP && platform::desktop::lift_above_desktop() {
+                log::write(&format!("widget was {reason}; lifted above the desktop"));
+                continue;
+            }
+            // Same as tray hide + show.
+            log::write(&format!("widget was {reason}; showing it again"));
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if USER_HIDDEN.load(Ordering::SeqCst) {
+                    return;
+                }
+                if let Some(w) = a.get_webview_window(WIDGET) {
+                    let _ = w.hide();
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                }
+                platform::desktop::lift_above_desktop();
+            });
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
 /// CPU/RAM every second; also flushes pending config changes.
 fn spawn_stats(app: AppHandle) {
     std::thread::spawn(move || {
@@ -573,6 +613,7 @@ fn main() {
                 return Err(e.into());
             }
             log::write("widget shown");
+            spawn_keep_visible(h.clone());
             spawn_stats(h.clone());
             spawn_net(h.clone(), net_rx);
             spawn_public_ip(h, ip_rx);

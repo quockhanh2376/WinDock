@@ -18,6 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 static WIDGET: AtomicIsize = AtomicIsize::new(0);
 static FRONT: AtomicBool = AtomicBool::new(false);
 static HOOKED: AtomicBool = AtomicBool::new(false);
+/// Set while `lift_above_desktop` places the widget at an explicit z-order slot.
+static EXPLICIT: AtomicBool = AtomicBool::new(false);
 static MOVE_END: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 const SUBCLASS_ID: usize = 0x5744_4B;
 
@@ -103,7 +105,7 @@ unsafe extern "system" fn subclass_proc(
     match msg {
         WM_WINDOWPOSCHANGING => {
             let pos = &mut *(lp as *mut WINDOWPOS);
-            if pos.flags & SWP_NOZORDER == 0 {
+            if pos.flags & SWP_NOZORDER == 0 && !EXPLICIT.load(Ordering::SeqCst) {
                 pos.hwndInsertAfter = if FRONT.load(Ordering::SeqCst) { HWND_TOPMOST } else { HWND_BOTTOM };
             }
         }
@@ -122,6 +124,87 @@ unsafe extern "system" fn subclass_proc(
         _ => {}
     }
     DefSubclassProc(h, msg, wp, lp)
+}
+
+/// Why the widget (shown, not hidden by the user) can't be seen on the desktop, if so.
+/// At logon Explorer may (re)create its desktop window after WinDock is placed, which
+/// leaves the widget underneath the desktop until it is re-placed.
+pub fn hidden_reason() -> Option<&'static str> {
+    let w = WIDGET.load(Ordering::SeqCst) as HWND;
+    if w.is_null() {
+        return None;
+    }
+    unsafe {
+        if IsWindowVisible(w) == 0 {
+            return Some("not visible");
+        }
+        if IsIconic(w) != 0 {
+            return Some("minimized");
+        }
+        let mut cloaked: u32 = 0;
+        DwmGetWindowAttribute(
+            w,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return Some("cloaked");
+        }
+        if !FRONT.load(Ordering::SeqCst) && under_desktop(w) {
+            return Some(UNDER_DESKTOP);
+        }
+    }
+    None
+}
+
+pub const UNDER_DESKTOP: &str = "under the desktop window";
+
+/// A visible desktop window (Progman / WorkerW) sits above the widget in the z-order.
+unsafe fn under_desktop(w: HWND) -> bool {
+    let mut p = GetWindow(w, GW_HWNDPREV);
+    while !p.is_null() {
+        if IsWindowVisible(p) != 0 && is_desktop(p) {
+            return true;
+        }
+        p = GetWindow(p, GW_HWNDPREV);
+    }
+    false
+}
+
+/// Put the widget back just above the desktop. Returns true when it is above it.
+pub fn lift_above_desktop() -> bool {
+    let w = WIDGET.load(Ordering::SeqCst) as HWND;
+    if w.is_null() {
+        return false;
+    }
+    unsafe {
+        place(w, false);
+        if !under_desktop(w) {
+            return true;
+        }
+        // Still under it: insert the widget right above the top-most desktop window.
+        let mut h = GetTopWindow(null_mut());
+        while !h.is_null() && !(IsWindowVisible(h) != 0 && is_desktop(h)) {
+            h = GetWindow(h, GW_HWNDNEXT);
+        }
+        if h.is_null() {
+            return false;
+        }
+        let above = GetWindow(h, GW_HWNDPREV);
+        EXPLICIT.store(true, Ordering::SeqCst);
+        SetWindowPos(
+            w,
+            if above.is_null() { HWND_TOP } else { above },
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        EXPLICIT.store(false, Ordering::SeqCst);
+        !under_desktop(w)
+    }
 }
 
 unsafe extern "system" fn on_foreground(

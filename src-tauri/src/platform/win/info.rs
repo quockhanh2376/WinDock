@@ -42,7 +42,7 @@ impl Collector {
 
     pub fn machine(&self) -> Machine {
         let os = Self::query(&self.cim, "SELECT Caption, BuildNumber FROM Win32_OperatingSystem");
-        let cs = Self::query(&self.cim, "SELECT Domain, PartOfDomain FROM Win32_ComputerSystem");
+        let cs = Self::query(&self.cim, "SELECT Domain, PartOfDomain, NumberOfProcessors FROM Win32_ComputerSystem");
         let os = os.first();
         let cs = cs.first();
 
@@ -66,6 +66,7 @@ impl Collector {
             os: caption,
             os_version: reg_str("DisplayVersion").unwrap_or_default(),
             build,
+            cpu: cpu_text(cs.and_then(|r| n(r, "NumberOfProcessors")).unwrap_or(1)),
             boot_ms: boot_ms(),
         }
     }
@@ -238,8 +239,32 @@ fn fmt_mac(raw: &str) -> String {
 
 const CURRENT_VERSION: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 
+const CPU0: &str = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
+
+/// Like Settings → System → About, e.g.
+/// "Intel(R) Core(TM) i5-9400 CPU @ 2.90GHz (2.90 GHz) (2 processors)".
+fn cpu_text(sockets: u64) -> String {
+    let name = reg_str_in(CPU0, "ProcessorNameString").unwrap_or_default();
+    let mut out = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(mhz) = reg_dword_in(CPU0, "~MHz").filter(|&m| m > 0) {
+        out.push_str(&format!(" ({:.2} GHz)", mhz as f64 / 1000.0));
+    }
+    if sockets > 1 {
+        out.push_str(&format!(" ({sockets} processors)"));
+    }
+    out.trim().to_string()
+}
+
 fn reg_str(name: &str) -> Option<String> {
-    let key = wide(CURRENT_VERSION);
+    reg_str_in(CURRENT_VERSION, name)
+}
+
+fn reg_dword(name: &str) -> Option<u32> {
+    reg_dword_in(CURRENT_VERSION, name)
+}
+
+fn reg_str_in(key: &str, name: &str) -> Option<String> {
+    let key = wide(key);
     let val = wide(name);
     let mut buf = [0u16; 256];
     let mut len = (buf.len() * 2) as u32;
@@ -262,8 +287,8 @@ fn reg_str(name: &str) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-fn reg_dword(name: &str) -> Option<u32> {
-    let key = wide(CURRENT_VERSION);
+fn reg_dword_in(key: &str, name: &str) -> Option<u32> {
+    let key = wide(key);
     let val = wide(name);
     let mut data = 0u32;
     let mut len = 4u32;

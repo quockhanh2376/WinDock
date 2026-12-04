@@ -14,6 +14,8 @@ pub struct Machine {
     pub os_version: String,
     /// e.g. "26100.2314"
     pub build: String,
+    /// e.g. "Intel(R) Core(TM) i5-9400 CPU @ 2.90GHz (2.90 GHz) (2 processors)"
+    pub cpu: String,
     /// Boot time, Unix epoch milliseconds.
     pub boot_ms: i64,
 }
