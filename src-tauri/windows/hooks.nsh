@@ -36,8 +36,16 @@
 ; (if "Start with Windows" is enabled). If the task does not exist this fails
 ; silently and the normal "Run WinDock" finish-page option applies.
 !macro NSIS_HOOK_POSTINSTALL
+  ; No desktop shortcut by default: remove the one silent/passive installs create
+  ; (and one left by an older version). The finish-page checkbox can still add it.
+  Delete "$DESKTOP\${PRODUCTNAME}.lnk"
   nsExec::Exec 'schtasks.exe /Run /TN WinDock'
   Pop $0
+!macroend
+
+; Finish page: "Create desktop shortcut" starts unticked.
+!macro NSIS_HOOK_PREFINISHPAGE
+  !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

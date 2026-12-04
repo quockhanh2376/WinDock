@@ -327,7 +327,7 @@ fn create_widget(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Saved position if it is still on a connected monitor, else top-right of the primary monitor.
+/// Saved position if it is still on a connected monitor, else top-left of the primary monitor.
 fn initial_position(win: &WebviewWindow, x: Option<i32>, y: Option<i32>) -> PhysicalPosition<i32> {
     if let (Some(x), Some(y)) = (x, y) {
         let monitors = win.available_monitors().unwrap_or_default();
@@ -340,13 +340,12 @@ fn initial_position(win: &WebviewWindow, x: Option<i32>, y: Option<i32>) -> Phys
             return PhysicalPosition::new(x, y);
         }
     }
+    // First run: top-left corner of the primary monitor's work area (clear of a
+    // taskbar docked on the left/top).
     if let Ok(Some(m)) = win.primary_monitor() {
-        let sf = m.scale_factor();
-        let (p, s) = (m.position(), m.size());
-        return PhysicalPosition::new(
-            p.x + s.width as i32 - (380.0 * sf) as i32,
-            p.y + (40.0 * sf) as i32,
-        );
+        let margin = (12.0 * m.scale_factor()) as i32;
+        let wa = m.work_area();
+        return PhysicalPosition::new(wa.position.x + margin, wa.position.y + margin);
     }
     PhysicalPosition::new(100, 100)
 }
